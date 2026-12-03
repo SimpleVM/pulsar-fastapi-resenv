@@ -325,21 +325,29 @@
                         </svg>
                         How to register your cluster in Galaxy
                     </h2>
-                    <p class="text-muted">Use the details above to register your Slurm cluster as an external compute resource in Galaxy (bring your own compute) &mdash; no dedicated Galaxy cloud site required:</p>
+                    <p class="text-muted">Galaxy does <em>not</em> call this cluster over HTTP. Both sides connect to a shared
+                        <strong>RabbitMQ broker</strong>: Galaxy publishes jobs to a queue, and this cluster's Pulsar
+                        consumes them, runs each job on a worker via Slurm, and reports status back over the same broker.
+                        The <code>username</code> + <code>password</code> + <code>vhost</code> below are the broker account that scopes
+                        which queue each side reads &mdash; <strong>Galaxy and this cluster must use the same username and the
+                        same vhost</strong> (<code>/pulsar/&lt;username&gt;</code>) for jobs to flow. Copy the values above into the
+                        Galaxy BYOC form:</p>
                     <div class="row g-4 mt-2">
                         <div class="col-md-6">
                             <div class="d-flex align-items-start mb-3">
                                 <div class="badge bg-primary rounded-circle me-3 flex-shrink-0" style="width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;">1</div>
                                 <div>
-                                    <strong>Copy the PULSAR credentials</strong><br>
-                                    Use the copy buttons to grab the <code>RabbitMQ custom username</code> and <code>RabbitMQ password</code> for your cluster.
+                                    <strong>Copy the values above</strong><br>
+                                    Use the copy buttons to grab the <code>RabbitMQ custom username</code>, <code>RabbitMQ password</code>,
+                                    and the <code>Allowed Max CPUs</code> / <code>RAM</code> / <code>GPUs</code>.
                                 </div>
                             </div>
                             <div class="d-flex align-items-start mb-3">
                                 <div class="badge bg-primary rounded-circle me-3 flex-shrink-0" style="width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;">2</div>
                                 <div>
-                                    <strong>Open your Galaxy instance</strong><br>
-                                    Log in to your Galaxy instance where you want to run jobs on this cluster.
+                                    <strong>Open the Galaxy BYOC form</strong><br>
+                                    In Galaxy: <strong>User &rarr; Preferences &rarr; Manage information &rarr;
+                                    &ldquo;Bring your own Pulsar endpoint to Galaxy&rdquo;</strong>.
                                 </div>
                             </div>
                         </div>
@@ -347,21 +355,28 @@
                             <div class="d-flex align-items-start mb-3">
                                 <div class="badge bg-primary rounded-circle me-3 flex-shrink-0" style="width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;">3</div>
                                 <div>
-                                    <strong>Add the PULSAR endpoint</strong><br>
-                                    In Galaxy, configure the cluster as a remote / PULSAR execution target and paste the credentials into the respective fields.
+                                    <strong>Fill in the form</strong><br>
+                                    Enter the <code>username</code>, <code>password</code>, and the
+                                    <code>max_accepted_cores</code> / <code>max_accepted_mem</code> / <code>GPUs</code> (usually 0),
+                                    then submit.
                                 </div>
                             </div>
                             <div class="d-flex align-items-start mb-3">
                                 <div class="badge bg-primary rounded-circle me-3 flex-shrink-0" style="width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;">4</div>
                                 <div>
-                                    <strong>Match your resource limits</strong><br>
-                                    Keep your job requests within the <code>Allowed Max CPUs</code>, <code>RAM</code> and <code>GPUs</code> shown above.
+                                    <strong>Wait for provisioning</strong><br>
+                                    Galaxy's sync script opens a PR that provisions the matching RabbitMQ account,
+                                    runner and destination. After an admin merges it (&asymp;24&nbsp;h), Galaxy schedules
+                                    jobs to this cluster.
                                 </div>
                             </div>
                         </div>
                     </div>
                     <div class="alert alert-info mt-4 mb-0">
-                        <small><strong>Tip:</strong> If Galaxy cannot reach your cluster, verify that your network allows traffic to the PULSAR service and that the credentials above are current.</small>
+                        <small><strong>How jobs flow:</strong> Galaxy &rarr; RabbitMQ broker &rarr; this cluster's Pulsar
+                        (&rarr; Slurm worker). Job files transfer <strong>directly between Pulsar and Galaxy over HTTPS</strong>,
+                        not through the broker. If jobs do not arrive, confirm the <code>username</code>/<code>vhost</code> entered in the
+                        form match this cluster's Pulsar configuration, and that the broker account has been provisioned.</small>
                     </div>
                     </div>
                 </div>

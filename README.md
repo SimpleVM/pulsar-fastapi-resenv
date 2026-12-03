@@ -43,6 +43,75 @@ play has not run yet) the service reports **UNAVAILABLE**. If the summary is
 present but a value is missing (e.g. no `max_accepted_*`), the app falls back
 to the live Slurm (`sinfo`) value for that field.
 
+## How to register your cluster in Galaxy (BYOC)
+
+This page exists to hand the user the exact values to enter in Galaxy's
+**Bring-your-own-Pulsar** form, so Galaxy can send jobs to this cluster. The
+mechanism is a **shared RabbitMQ broker**, not an HTTP endpoint:
+
+```
+Galaxy (PulsarMQJobRunner)  ──publishes jobs──►  RabbitMQ (mq.galaxyproject.eu)
+Pulsar (production manager) ◄──consumes jobs───  RabbitMQ (mq.galaxyproject.eu)
+```
+
+- Galaxy's runner **publishes** job messages to the broker under a vhost.
+- This cluster's Pulsar **consumes** from the same vhost, runs each job on a
+  worker via Slurm (the `queued_cli` manager), and reports status back over the
+  same broker. Job files transfer **directly Pulsar↔Galaxy over HTTPS**
+  (`galaxy_url`), not through the broker.
+- The **username + password + vhost** is the broker account that scopes which
+  queue each side reads/writes. It is **not** an HTTP/API token to the cluster.
+  **Galaxy and this cluster must use the same username and the same vhost**
+  (`/pulsar/<username>`) for the loop to close.
+
+### What the user enters in the Galaxy form
+
+In Galaxy: **User → Preferences → Manage information → "Bring your own Pulsar
+endpoint to Galaxy"**. Fill in, copying the values this page shows:
+
+| Galaxy form field | Value (from this page) |
+| --- | --- |
+| `byoc_pulsar\|username` | the **RabbitMQ custom username** shown |
+| `byoc_pulsar\|password` | the **RabbitMQ password** shown (alphanumerical, ≥ 10 chars) |
+| `byoc_pulsar\|max_accepted_cores` | the single-node **max CPU cores** |
+| `byoc_pulsar\|max_accepted_mem` | the single-node **max RAM (GiB)** |
+| `byoc_pulsar\|min_accepted_gpus` | min GPUs (usually `0`) |
+| `byoc_pulsar\|max_accepted_gpus` | max GPUs (usually `0`) |
+
+The **username** entered must equal the `USER` in the cluster's
+`/opt/pulsar/config/app.yml` (`message_queue_url`), and the **vhost** must be
+`/pulsar/<that username>`. The Pulsar play writes that URL so the two already
+match; the user just copies the same values into the form.
+
+After submitting, **Galaxy's sync script** reads the form and opens a PR on the
+Galaxy infrastructure playbook that provisions the matching RabbitMQ account
+(`galaxy_<name>_byoc`, vhost `/pulsar/<name>`), the runner, and the TPV
+destination. An admin reviews/merges it, and after ~24 h Galaxy schedules jobs
+to this cluster.
+
+> **Note on the username value:** the exact form value (the short endpoint name
+> vs. the full `galaxy_<name>_byoc` account) is determined by the target Galaxy
+> server's BYOC sync script. The `username`/`password` cards on this page show
+> what the cluster's `app.yml` uses, which is the value to enter.
+
+### If the RabbitMQ URL/credentials change later
+
+The only runtime place the connection is configured is
+`/opt/pulsar/config/app.yml`, key `message_queue_url`. If the broker account
+changes (new username/password/vhost), edit that one value so it matches what
+was entered in the Galaxy form, then restart:
+
+```bash
+systemctl restart pulsar.service
+# confirm it bound to the new URL:
+journalctl -xeu pulsar.service --output=cat | tail -20
+#   -> "bind_manager_to_queue called for [pyamqp://USER:***@mq...//pulsar/USER?ssl=1] and manager [production]"
+```
+
+A re-run of the Pulsar play regenerates `app.yml` from the client-supplied
+`pulsar_message_queue_url`, so a durable change must be made at create time
+(client side), not only by hand.
+
 ## Local development
 
 ```bash
