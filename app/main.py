@@ -117,6 +117,10 @@ def load_config():
     if max_gpus in (None, ""):
         max_gpus = slurm.get("max_gpus", 0)
 
+    # The Pulsar data directory on the shared (NFS) volume. Optional: older
+    # clusters may not carry the key, in which case the card is hidden.
+    shared_directory = connection.get("shared_directory")
+
     if not all([username, password, max_cpus is not None,
                 max_ram_gib is not None, max_gpus is not None]):
         logger.warning(
@@ -133,6 +137,7 @@ def load_config():
             "max_cpus": max_cpus,
             "max_ram_gib": max_ram_gib,
             "max_gpus": max_gpus,
+            "shared_directory": shared_directory,
         },
         "OPERATIONAL",
     )
