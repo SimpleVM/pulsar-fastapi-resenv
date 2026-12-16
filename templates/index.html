@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ title }}</title>
+    {% if auto_refresh %}<meta http-equiv="refresh" content="30">{% endif %}
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="static/css/style.css" rel="stylesheet">
 </head>
@@ -49,14 +50,36 @@
         <!-- Health Status -->
         <div class="row mb-4">
             <div class="col-12">
-                <div class="alert {% if service_state == 'OPERATIONAL' %}alert-success{% elif service_state == 'INCOMPLETE' %}alert-warning{% elif service_state == 'UNAVAILABLE' %}alert-danger{% else %}alert-info{% endif %} d-flex align-items-center" role="alert">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2">
+                <div class="alert {% if service_state == 'OPERATIONAL' %}alert-success{% elif service_state in ('INCOMPLETE', 'WAITING') %}alert-warning{% elif service_state in ('UNAVAILABLE', 'FAILED') %}alert-danger{% else %}alert-info{% endif %} d-flex align-items-center" role="alert">
+                    {% if service_state == 'OPERATIONAL' %}
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2 flex-shrink-0 status-icon-ok">
                         <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
                         <polyline points="22 4 12 14.01 9 11.01"/>
                     </svg>
+                    {% elif service_state == 'WAITING' %}
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2 flex-shrink-0 status-icon-waiting">
+                        <circle cx="12" cy="12" r="10"/>
+                        <polyline points="12 6 12 12 16 14"/>
+                    </svg>
+                    {% else %}
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2 flex-shrink-0 status-icon-warning">
+                        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                        <line x1="12" y1="9" x2="12" y2="13"/>
+                        <line x1="12" y1="17" x2="12.01" y2="17"/>
+                    </svg>
+                    {% endif %}
                     <div>
                         <strong>Service Status: {{ service_state }}</strong>
                         <span class="text-muted ms-2" id="clock"></span>
+                        {% if last_checked %}<span class="text-muted ms-2 small">Last checked: {{ last_checked }}</span>{% endif %}
+                        {% if service_message %}
+                        {% if service_state == 'WAITING' %}
+                        <p class="mb-1 mt-2">Pulsar is running but cannot log in to RabbitMQ yet, so Galaxy cannot send jobs to this cluster. This is expected right after you submit the Galaxy BYOC form: Galaxy's admins still have to activate your account. Pulsar tries again every few minutes and this page updates by itself; nothing to do for you. Details:</p>
+                        {% else %}
+                        <p class="mb-1 mt-2">Pulsar is not working, so Galaxy cannot send jobs to this cluster. This page is checked every few minutes; if this status stays, ask your administrator to check the Pulsar service. Details:</p>
+                        {% endif %}
+                        <pre class="mb-0 small" style="white-space: pre-wrap">{{ service_message | e }}</pre>
+                        {% endif %}
                     </div>
                 </div>
             </div>
