@@ -97,3 +97,18 @@ def test_page_reloads_itself_until_the_cluster_is_provisioned(byoc_files, tmp_pa
     monkeypatch.setattr(main, "CONNECTION_FILE", str(tmp_path / "missing.yml"))
     html = TestClient(main.app).get("/").text
     assert "UNAVAILABLE" in html and REFRESH in html
+
+
+@pytest.mark.parametrize(
+    ("summary", "icon"),
+    [
+        ("pulsar_service: running\n", "status-icon-ok"),
+        ("pulsar_service: waiting_for_mq\n", "status-icon-waiting"),
+        ("pulsar_service: failed\n", "status-icon-warning"),
+    ],
+)
+def test_status_icon_matches_the_state(byoc_files, summary, icon):
+    byoc_files(summary)
+    html = TestClient(main.app).get("/").text
+    assert icon in html
+    assert [i for i in ("status-icon-ok", "status-icon-waiting", "status-icon-warning") if i in html] == [icon]
