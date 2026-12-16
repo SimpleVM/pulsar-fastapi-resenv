@@ -49,6 +49,17 @@ SECRETS_FILE = os.path.join(PULSAR_SERVER_DIR, "byoc-secrets.yml")
 # Service states.  UNAVAILABLE is reported when the connection summary has not
 # been provisioned yet (byoc-connection.yml missing/unreadable).
 STATE_UNAVAILABLE = "UNAVAILABLE"
+# byoc-connection.yml's pulsar_service, written by the BYOC play and kept
+# current by the cluster's pulsar-watchdog timer:
+#   failed         -> FAILED  (Pulsar does not run or its queue consumers died)
+#   waiting_for_mq -> WAITING (RabbitMQ refuses the login: account not active yet)
+STATE_FAILED = "FAILED"
+STATE_WAITING = "WAITING"
+SERVICE_STATES = {"failed": STATE_FAILED, "waiting_for_mq": STATE_WAITING}
+DEFAULT_MESSAGES = {
+    STATE_FAILED: "The Pulsar service is not running.",
+    STATE_WAITING: "Pulsar is waiting for its RabbitMQ account.",
+}
 
 # Bind address / port.  The app performs no authentication of its own; access
 # control is provided by the FORC/OpenResty reverse proxy, which proxies the
@@ -75,12 +86,31 @@ def _read_yaml(path):
         return {}
 
 
+def _service_problem(connection):
+    """(state, message) when Pulsar is failed or waiting for RabbitMQ, else (None, None)."""
+    state = SERVICE_STATES.get(connection.get("pulsar_service"))
+    if state is None:
+        return None, None
+    return state, str(connection.get("pulsar_service_message") or DEFAULT_MESSAGES[state])
+
+
+def _last_checked():
+    """When the cluster's watchdog last checked Pulsar ("YYYY-MM-DD HH:MM UTC"), or None."""
+    value = _read_yaml(CONNECTION_FILE).get("pulsar_service_checked")
+    try:
+        return datetime.strptime(str(value), "%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%d %H:%M UTC")
+    except ValueError:
+        return None
+
+
 def load_config():
     """Build the dashboard configuration from the BYOC files.
 
-    Returns a tuple of (pulsar_config, service_state).
+    Returns a tuple of (pulsar_config, service_state, service_message).
+    service_message is set when the summary reports a failed Pulsar service
+    (service_state FAILED); the credentials are still returned then.
 
-    - When byoc-connection.yml is missing/unreadable, (None, "UNAVAILABLE") is
+    - When byoc-connection.yml is missing/unreadable, (None, "UNAVAILABLE", None) is
       returned so the template shows the "configuration not available yet"
       notice.
     - Otherwise a pulsar_config dict is built with the keys the template
@@ -91,8 +121,10 @@ def load_config():
       the live Slurm (sinfo) values.
 
     If no max_* values can be obtained at all (no summary and no Slurm), the
-    config is considered incomplete and (None, "OPERATIONAL") is returned so
-    the cards are not rendered.
+    config is considered incomplete and (None, "OPERATIONAL", None) is returned
+    so the cards are not rendered (FAILED or WAITING and the message instead,
+    see SERVICE_STATES). The state is at most a few minutes old: the cluster's
+    pulsar-watchdog timer rewrites it.
     """
     connection = _read_yaml(CONNECTION_FILE)
     if not connection:
@@ -100,8 +132,9 @@ def load_config():
             "connection summary %s not found/empty; serving UNAVAILABLE view",
             CONNECTION_FILE,
         )
-        return None, STATE_UNAVAILABLE
+        return None, STATE_UNAVAILABLE, None
 
+    problem_state, problem = _service_problem(connection)
     secrets = _read_yaml(SECRETS_FILE)
 
     username = connection.get("username") or secrets.get("username")
@@ -128,7 +161,7 @@ def load_config():
             "max_ram=%s, max_gpus=%s); not rendering cards",
             bool(username), bool(password), max_cpus, max_ram_gib, max_gpus,
         )
-        return None, "OPERATIONAL"
+        return None, problem_state or "OPERATIONAL", problem
 
     return (
         {
@@ -139,7 +172,8 @@ def load_config():
             "max_gpus": max_gpus,
             "shared_directory": shared_directory,
         },
-        "OPERATIONAL",
+        problem_state or "OPERATIONAL",
+        problem,
     )
 
 
@@ -148,7 +182,7 @@ async def root():
     """Display the details needed to register the cluster with Galaxy (PULSAR)."""
     template = env.get_template("index.html")
 
-    pulsar_config, service_state = load_config()
+    pulsar_config, service_state, service_message = load_config()
     slurm_summary = get_slurm_summary()
     current_year = datetime.now().year
 
@@ -157,8 +191,12 @@ async def root():
         welcome_message="PULSAR BYOC",
         description="Information to register your Slurm cluster with Galaxy (bring your own compute)",
         current_year=current_year,
+        last_checked=_last_checked(),
+        # Reload until Pulsar is working, so a waiting user sees the status change
+        auto_refresh=service_state != "OPERATIONAL",
         pulsar_config=pulsar_config,
         service_state=service_state,
+        service_message=service_message,
         slurm_summary=slurm_summary,
     )
     return HTMLResponse(content=content)
