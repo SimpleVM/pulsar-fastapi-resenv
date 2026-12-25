@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Fake Slurm CLI for tests and local runs (scontrol, squeue and sacct are the same script).
+
+Serves tests/fixtures/slurm/$FAKE_SLURM_SCENARIO/<file>:
+  scontrol show config         -> config.txt
+  scontrol show node ...       -> nodes.txt
+  scontrol --version           -> "slurm 24.11.5"
+  squeue ...                   -> jobs.txt
+  sacct ...                    -> sacct.txt
+A missing <file>.txt prints <file>.error (or a generic controller error) to
+stderr and exits 1, like the real tools. "@T-<seconds>@" in a fixture becomes
+the local time <seconds> ago in Slurm's standard format. Lines starting with
+"#" are fixture comments and are dropped. FAKE_SLURM_DELAY=<seconds> sleeps
+first, to imitate a hung controller.
+"""
+
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+FIXTURES = Path(os.environ.get("FAKE_SLURM_FIXTURES", ROOT / "tests" / "fixtures" / "slurm"))
+SCENARIO = os.environ.get("FAKE_SLURM_SCENARIO", "healthy")
+
+
+def pick(tool: str, args: list[str]) -> str | None:
+    if tool == "scontrol":
+        if "--version" in args or "-V" in args:
+            print("slurm 24.11.5")
+            sys.exit(0)
+        if "config" in args:
+            return "config"
+        if "node" in args or "nodes" in args:
+            return "nodes"
+        return None
+    return {"squeue": "jobs", "sacct": "sacct"}.get(tool)
+
+
+def main() -> int:
+    time.sleep(float(os.environ.get("FAKE_SLURM_DELAY", "0")))
+    tool = Path(sys.argv[0]).name
+    name = pick(tool, sys.argv[1:])
+    if name is None:
+        print(f"{tool}: fake does not implement: {' '.join(sys.argv[1:])}", file=sys.stderr)
+        return 1
+    data = FIXTURES / SCENARIO / f"{name}.txt"
+    if not data.exists():
+        err = FIXTURES / SCENARIO / f"{name}.error"
+        print(err.read_text() if err.exists() else f"{tool}: error: no fixture {data}", end="", file=sys.stderr)
+        return 1
+    now = time.time()
+    text = re.sub(
+        r"@T-(\d+)@",
+        lambda m: time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now - int(m.group(1)))),
+        data.read_text(),
+    )
+    sys.stdout.write("".join(line for line in text.splitlines(keepends=True) if not line.startswith("#")))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

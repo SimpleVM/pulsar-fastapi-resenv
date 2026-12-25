@@ -1,0 +1,1 @@
+# synthetic: hand-written to match the output format documented in Slurm's scontrol/squeue/sacct man pages; not real cluster output
