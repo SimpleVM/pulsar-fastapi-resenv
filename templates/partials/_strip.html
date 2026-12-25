@@ -1,0 +1,10 @@
+{% set icon = {"good": "ok", "warn": "clock", "crit": "alert", "info": "info"}[view.verdict.level] %}
+<span class="vi"><svg class="i"><use href="#i-{{ icon }}"/></svg></span>
+<div>
+  <div class="vt">{{ view.verdict.title }}{% if view.meta.last_checked %}<span class="lc">Last checked: {{ time_tag(view.meta.last_checked, "dt") }}</span>{% endif %}</div>
+  <div class="vs">{% for p in view.verdict.parts %}{% if p.ts %}{{ time_tag(p.ts) }}{% else %}{{ p.text }}{% endif %}{% endfor %}</div>
+  {% if view.verdict.message %}<pre class="vm">{{ view.verdict.message }}</pre>{% endif %}
+</div>
+<div class="chips">
+  {% for c in view.chips %}<span class="chip"><i class="{{ c.level }}"></i>{{ c.label }} <b>{{ c.value }}</b></span>{% endfor %}
+</div>

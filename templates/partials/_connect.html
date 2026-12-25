@@ -1,0 +1,89 @@
+{# Server-rendered only (holds the password); never part of api/live. #}
+{% set state = view.meta.service_state %}
+{% set connected = view.meta.connected %}
+<section id="connect" class="card connect{% if connected %} collapsed{% endif %}" style="margin-bottom:24px">
+  <div class="ch">
+    <h3 style="font-size:18px">Connect this cluster to Galaxy</h3>
+    {% if connected %}<span class="badge ok"><svg class="i"><use href="#i-link"/></svg>Connected</span>
+    {% elif state == "WAITING" %}<span class="badge wait"><svg class="i"><use href="#i-clock"/></svg>Not connected yet</span>
+    {% elif state == "FAILED" %}<span class="badge wait"><svg class="i"><use href="#i-alert"/></svg>Pulsar is not running</span>{% endif %}
+    <div class="right"><button class="collapse-btn" id="collapse" type="button" aria-expanded="{{ 'false' if connected else 'true' }}"><svg class="i"><use href="#i-chev"/></svg><span>{{ "Show details" if connected else "Hide" }}</span></button></div>
+  </div>
+  {% if pulsar_config %}
+  <div class="cbody">
+    <div>
+      <div class="sub-h" style="margin-top:0">How to register</div>
+      <ol class="steps">
+        {% set steps = [
+          ("Copy the values", "Use the copy buttons on the right, or <b>Copy all</b>. The seven values are listed in the same order as the form."),
+          ("Open the Galaxy BYOC form", "In Galaxy: <span class=\"path\"><span>User</span>→<span>Preferences</span>→<span>Manage information</span>→<span>Bring your own Pulsar endpoint to Galaxy</span></span><div style=\"margin-top:6px;font-size:14px\">For example on usegalaxy.eu: <code style=\"user-select:all\">https://usegalaxy.eu/user/information</code></div>"),
+          ("Fill in the form and submit", "Fill in all seven fields, top to bottom: RabbitMQ username and password, max CPU cores, max memory (GB), min and max GPUs (0 if you don't share GPUs), and the <b>NFS share path</b>, where Galaxy sends job staging, persisted data and the container cache. Username, password, cores and memory are required."),
+          ("Wait for provisioning", "Galaxy's sync script opens a PR that sets up the matching RabbitMQ account, runner and destination. After an admin merges it (≈ 24 h), Galaxy sends jobs here and the status above turns green."),
+        ] %}
+        {% for title, text in steps %}
+        {% set n = loop.index %}
+        {% set status = "done" if connected or (state == "WAITING" and n < 4) else ("active" if state == "WAITING" else "") %}
+        <li class="{{ status }}">
+          <span class="n">{% if status == "done" %}<svg class="i"><use href="#i-check"/></svg>{% else %}{{ n }}{% endif %}</span>
+          <div><div class="t">{{ title }}</div><div class="d">{{ text | safe }}</div></div>
+        </li>
+        {% endfor %}
+      </ol>
+    </div>
+    <div>
+      <div class="sub-h" style="margin-top:0;display:flex;align-items:center">Values for the Galaxy form
+        <span style="font-weight:450;color:var(--t3);margin-left:6px">in the form's order</span>
+        <button class="ib" type="button" id="copy-all" style="margin-left:auto"><svg class="i" style="width:14px;height:14px"><use href="#i-copy"/></svg>Copy all</button></div>
+      {% set rows = [
+        ("RabbitMQ username", "username of your Pulsar", pulsar_config.username, false),
+        ("RabbitMQ password", "letters and digits only", pulsar_config.password, true),
+        ("Max CPU cores per job", "whole number", pulsar_config.max_cpus, false),
+        ("Max memory per job (GB)", "form asks for GB", pulsar_config.max_ram_gib, false),
+        ("Min GPUs per job", "0 if you don't share GPUs", pulsar_config.min_gpus, false),
+        ("Max GPUs per job", "0 if you don't share GPUs", pulsar_config.max_gpus, false),
+        ("NFS share path", "staging, persisted data, container cache", pulsar_config.shared_directory or "", false),
+      ] %}
+      <div class="vals">
+        {% for label, hint, value, secret in rows %}
+        <div class="val" data-label="{{ label }}" data-value="{{ value }}">
+          <span class="no">{{ loop.index }}</span>
+          <div class="k">{{ label }}<small>{{ hint }}</small></div>
+          <div class="v"{% if secret %} data-secret{% endif %}>{% if secret %}••••••••••••••••{% else %}{{ value }}{% endif %}</div>
+          <div class="a">
+            {% if secret %}<button class="ib" type="button" data-reveal aria-label="Show password"><svg class="i"><use href="#i-eye"/></svg></button>{% endif %}
+            <button class="ib" type="button" data-copy aria-label="Copy {{ label }}"><svg class="i"><use href="#i-copy"/></svg></button>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    <details class="howto">
+      <summary><svg class="i"><use href="#i-right"/></svg>How does this work? · Troubleshooting</summary>
+      <div class="hb">
+        <div>
+          <div class="flow"><span>Galaxy</span><em>→</em><span>RabbitMQ broker</span><em>→</em><span>Pulsar (this cluster)</span><em>→</em><span>Slurm worker</span></div>
+          Galaxy does <i>not</i> call this cluster over HTTP. Both sides connect to a shared <b>RabbitMQ broker</b>: Galaxy
+          publishes jobs to a queue, and this cluster's Pulsar consumes them, runs each job on a worker via Slurm, and
+          reports status back over the same broker. The username, password and vhost are the broker account that decides
+          which queue each side reads, so <b>Galaxy and this cluster must use the same username and the same vhost</b>
+          (<code>/pulsar/&lt;username&gt;</code>). Job files go <b>directly between Pulsar and Galaxy over HTTPS</b>, not
+          through the broker.
+        </div>
+        <div>
+          <b style="color:var(--t1)">If jobs do not arrive</b>
+          <ul style="margin:6px 0 0;padding-left:18px">
+            <li>Check that the <code>username</code> and vhost entered in the Galaxy form match the values on this page.</li>
+            <li>Check that the broker account has been provisioned (step 4). Until then the status at the top says <i>Waiting for Galaxy</i>.</li>
+            <li>If the status says <i>Pulsar is not running</i>, ask your administrator to check the Pulsar service.</li>
+          </ul>
+        </div>
+      </div>
+    </details>
+  </div>
+  {% else %}
+  <div class="cbody"><div class="unavailable" style="grid-column:1/-1">
+    {% if state == "UNAVAILABLE" %}The information needed to register your cluster with Galaxy is not present yet. Please contact your administrator or wait for the service to be provisioned.
+    {% else %}The details for connecting your cluster to Galaxy are not complete yet. Please contact your administrator or wait for the service to be provisioned.{% endif %}
+  </div></div>
+  {% endif %}
+</section>

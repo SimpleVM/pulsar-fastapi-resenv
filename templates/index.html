@@ -1,453 +1,83 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ title }}</title>
-    {% if auto_refresh %}<meta http-equiv="refresh" content="30">{% endif %}
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="static/css/style.css" rel="stylesheet">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pulsar BYOC · {{ view.meta.cluster_name }}</title>
+{# Every URL is relative: the proxy serves this app under a stripped /<key_url>/ prefix. #}
+<link rel="stylesheet" href="static/css/style.css">
+<script defer src="static/js/main.js"></script>
 </head>
-<body>
-    <!-- Navigation -->
-    <nav class="navbar navbar-expand-lg navbar-dark">
-        <div class="container">
-            <a class="navbar-brand" href="#">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2">
-                    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
-                </svg>
-                PULSAR BYOC
-            </a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item">
-                        <a class="nav-link active" href="#">Home</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="#dashboard">Dashboard</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="#readme">Guide</a>
-                    </li>
-                </ul>
-            </div>
-        </div>
+<body data-live-url="api/live" data-poll="{{ view.meta.poll_seconds }}" data-state="{{ view.meta.service_state }}"
+      data-has-data="{{ 'yes' if view.meta.has_data else 'no' }}" data-checked="{{ view.meta.checked_at or '' }}">
+{% include "partials/_icons.html" %}
+
+<header class="appbar" id="appbar">
+  <div class="in">
+    <div class="brand"><span class="mark"><svg class="i" style="width:18px;height:18px"><use href="#i-layers"/></svg></span>Pulsar BYOC<small>{{ view.meta.cluster_name }}</small></div>
+    <nav id="nav" aria-label="Sections">
+      <a href="#connect">Galaxy connection</a><a href="#cluster">Cluster</a><a href="#jobs">Jobs</a><a href="#history-card">History</a>
     </nav>
+    <div class="live" id="live"><span class="dot"></span><span id="ago">Live</span>
+      <button id="pause" type="button" title="Pause live updates" aria-label="Pause live updates"><svg class="i"><use href="#i-pause"/></svg></button></div>
+  </div>
+  <div class="vstrip"><div class="in verdict-{{ view.verdict.level }}" id="strip">{% include "partials/_strip.html" %}</div></div>
+</header>
 
-    <!-- Hero Section -->
-    <section class="hero-section text-center">
-        <div class="container">
-            <h1 class="display-4 fw-bold">{{ welcome_message }}</h1>
-            <p class="lead mb-0">{{ description }}</p>
-        </div>
+<main>
+  {% include "partials/_connect.html" %}
+
+  <div class="sec-h" id="cluster"><h2>Cluster</h2>
+    {% if view.meta.has_data %}<span class="sub">{{ view.workers|length }} workers</span>{% endif %}</div>
+
+  {% if view.meta.has_data %}
+  <div class="kpis" id="tiles" style="--n:{{ view.tiles|length }}">{% include "partials/_tiles.html" %}</div>
+
+  <div class="g12">
+    <section class="card fixed s8">
+      <div class="ch"><svg class="i" style="color:var(--t3)"><use href="#i-server"/></svg><h3>Workers</h3></div>
+      <div class="cb" id="workers">{% include "partials/_workers.html" %}</div>
     </section>
+    <section class="card fixed s4">
+      <div class="ch"><svg class="i" style="color:var(--t3)"><use href="#i-list"/></svg><h3>Jobs right now</h3></div>
+      <div class="cb" id="jobsnow">{% include "partials/_jobsnow.html" %}</div>
+    </section>
+  </div>
 
-    <!-- Main Content -->
-    <div class="container mb-5">
-        <!-- Health Status -->
-        <div class="row mb-4">
-            <div class="col-12">
-                <div class="alert {% if service_state == 'OPERATIONAL' %}alert-success{% elif service_state in ('INCOMPLETE', 'WAITING') %}alert-warning{% elif service_state in ('UNAVAILABLE', 'FAILED') %}alert-danger{% else %}alert-info{% endif %} d-flex align-items-center" role="alert">
-                    {% if service_state == 'OPERATIONAL' %}
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2 flex-shrink-0 status-icon-ok">
-                        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
-                        <polyline points="22 4 12 14.01 9 11.01"/>
-                    </svg>
-                    {% elif service_state == 'WAITING' %}
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2 flex-shrink-0 status-icon-waiting">
-                        <circle cx="12" cy="12" r="10"/>
-                        <polyline points="12 6 12 12 16 14"/>
-                    </svg>
-                    {% else %}
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2 flex-shrink-0 status-icon-warning">
-                        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-                        <line x1="12" y1="9" x2="12" y2="13"/>
-                        <line x1="12" y1="17" x2="12.01" y2="17"/>
-                    </svg>
-                    {% endif %}
-                    <div>
-                        <strong>Service Status: {{ service_state }}</strong>
-                        <span class="text-muted ms-2" id="clock"></span>
-                        {% if last_checked %}<span class="text-muted ms-2 small">Last checked: {{ last_checked }}</span>{% endif %}
-                        {% if service_message %}
-                        {% if service_state == 'WAITING' %}
-                        <p class="mb-1 mt-2">Pulsar is running but cannot log in to RabbitMQ yet, so Galaxy cannot send jobs to this cluster. This is expected right after you submit the Galaxy BYOC form: Galaxy's admins still have to activate your account. Pulsar tries again every few minutes and this page updates by itself; nothing to do for you. Details:</p>
-                        {% else %}
-                        <p class="mb-1 mt-2">Pulsar is not working, so Galaxy cannot send jobs to this cluster. This page is checked every few minutes; if this status stays, ask your administrator to check the Pulsar service. Details:</p>
-                        {% endif %}
-                        <pre class="mb-0 small" style="white-space: pre-wrap">{{ service_message | e }}</pre>
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
+  <div class="g12" id="jobs">
+    <section class="card fixed flush s8">
+      <div class="ch"><h3>Job list</h3><span class="meta" id="jcount"></span>
+        <div class="right">
+          <input class="search" id="q" type="search" placeholder="Search jobs…" aria-label="Search jobs">
+          <div class="filters" id="fgroup" role="group" aria-label="Job state">
+            <button type="button" data-f="all" class="on">All</button><button type="button" data-f="running">Running</button><button type="button" data-f="waiting">Waiting</button></div>
+          <div class="filters" id="fkind" role="group" aria-label="Job kind">
+            <button type="button" data-f="all" class="on">All</button><button type="button" data-f="galaxy">Galaxy</button><button type="button" data-f="other">Other</button></div>
         </div>
+      </div>
+      <div class="cb" id="joblist">{% include "partials/_joblist.html" %}</div>
+    </section>
+    <section class="card fixed s4">
+      <div class="ch"><h3>Recent activity</h3></div>
+      <div class="cb" id="events">{% include "partials/_events.html" %}</div>
+    </section>
+  </div>
 
-        <!-- Dashboard Stats -->
-        <div class="row" id="dashboard">
-            <div class="col-12">
-                <h2 class="mb-4 fw-bold">Galaxy Registration Details</h2>
-                <p class="text-muted mb-4">Credentials and resource limits for connecting your cluster to Galaxy via PULSAR</p>
-            </div>
+  <div class="g12">
+    <section class="card s12" id="history-card">
+      <div class="ch"><h3>Jobs finished per hour</h3><span class="meta">last 24 hours</span></div>
+      <div class="cb" id="history">{% include "partials/_history.html" %}</div>
+    </section>
+  </div>
+  {% else %}
+  <div class="notice" id="tiles">
+    {% if not view.meta.slurm_available %}<b>Cluster status not available here</b>Cluster status is only available on the cluster's master node.
+    {% elif view.meta.collecting %}<b>Collecting cluster status…</b>This takes a few seconds.
+    {% else %}<b>Can't read cluster status</b>{% for p in view.verdict.parts %}{% if p.ts %}{{ time_tag(p.ts) }}{% else %}{{ p.text }}{% endif %}{% endfor %}{% endif %}
+  </div>
+  {% endif %}
+</main>
 
-            {% if pulsar_config %}
-            <!-- Configuration Items -->
-            <div class="col-lg-6 mb-4">
-                <div class="config-card card">
-                    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                        <span>
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2">
-                                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                                <circle cx="12" cy="7" r="4"/>
-                            </svg>
-                            RabbitMQ custom username
-                        </span>
-                    </div>
-                    <div class="card-body">
-                        <div class="position-relative">
-                            <div class="config-value" id="username">{{ pulsar_config.username }}</div>
-                            <button class="btn btn-sm btn-outline-primary copy-btn" onclick="copyToClipboard('username', this)">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                                </svg>
-                            </button>
-                            <div class="copy-success" id="username-success"></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-lg-6 mb-4">
-                <div class="config-card card">
-                    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                        <span>
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2">
-                                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-                                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-                            </svg>
-                            RabbitMQ password
-                        </span>
-                    </div>
-                    <div class="card-body">
-                        <div class="position-relative">
-                            <div class="config-value" id="password">{{ pulsar_config.password }}</div>
-                            <button class="btn btn-sm btn-outline-primary copy-btn" onclick="copyToClipboard('password', this)">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                                </svg>
-                            </button>
-                            <div class="copy-success" id="password-success"></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-lg-6 mb-4">
-                <div class="config-card card">
-                    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                        <span>
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2">
-                                <rect x="2" y="2" width="20" height="8" rx="2" ry="2"/>
-                                <rect x="2" y="14" width="20" height="8" rx="2" ry="2"/>
-                                <line x1="6" y1="6" x2="6.01" y2="6"/>
-                                <line x1="6" y1="18" x2="6.01" y2="18"/>
-                            </svg>
-                            Allowed Max CPUs
-                        </span>
-                    </div>
-                    <div class="card-body">
-                        <div class="position-relative">
-                            <div class="config-value" id="max_cpus">{{ pulsar_config.max_cpus }}</div>
-                            <button class="btn btn-sm btn-outline-primary copy-btn" onclick="copyToClipboard('max_cpus', this)">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                                </svg>
-                            </button>
-                            <div class="copy-success" id="max_cpus-success"></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-lg-6 mb-4">
-                <div class="config-card card">
-                    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                        <span>
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2">
-                                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-                            </svg>
-                            Allowed Max RAM (GiB)
-                        </span>
-                    </div>
-                    <div class="card-body">
-                        <div class="position-relative">
-                            <div class="config-value" id="max_ram_gib">{{ pulsar_config.max_ram_gib }}</div>
-                            <button class="btn btn-sm btn-outline-primary copy-btn" onclick="copyToClipboard('max_ram_gib', this)">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                                </svg>
-                            </button>
-                            <div class="copy-success" id="max_ram_gib-success"></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-lg-6 mb-4">
-                <div class="config-card card">
-                    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                        <span>
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2">
-                                <rect x="4" y="4" width="16" height="16" rx="2" ry="2"/>
-                                <rect x="9" y="9" width="6" height="6"/>
-                                <line x1="9" y1="1" x2="9" y2="4"/>
-                                <line x1="15" y1="1" x2="15" y2="4"/>
-                                <line x1="9" y1="20" x2="9" y2="23"/>
-                                <line x1="15" y1="20" x2="15" y2="23"/>
-                                <line x1="20" y1="9" x2="23" y2="9"/>
-                                <line x1="20" y1="14" x2="23" y2="14"/>
-                                <line x1="1" y1="9" x2="4" y2="9"/>
-                                <line x1="1" y1="14" x2="4" y2="14"/>
-                            </svg>
-                            Allowed Max GPUs
-                        </span>
-                    </div>
-                    <div class="card-body">
-                        <div class="position-relative">
-                            <div class="config-value" id="max_gpus">{{ pulsar_config.max_gpus }}</div>
-                            <button class="btn btn-sm btn-outline-primary copy-btn" onclick="copyToClipboard('max_gpus', this)">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                                </svg>
-                            </button>
-                            <div class="copy-success" id="max_gpus-success"></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            {% if pulsar_config.shared_directory %}
-            <div class="col-lg-6 mb-4">
-                <div class="config-card card">
-                    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                        <span>
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2">
-                                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
-                            </svg>
-                            Shared data directory (NFS)
-                        </span>
-                    </div>
-                    <div class="card-body">
-                        <div class="position-relative">
-                            <div class="config-value" id="shared_directory">{{ pulsar_config.shared_directory }}</div>
-                            <button class="btn btn-sm btn-outline-primary copy-btn" onclick="copyToClipboard('shared_directory', this)">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                                </svg>
-                            </button>
-                            <div class="copy-success" id="shared_directory-success"></div>
-                        </div>
-                        <p class="text-muted small mb-0 mt-2">All Pulsar job data (staging, dependencies, persistence) lives here on the shared volume &mdash; visible from every worker.</p>
-                    </div>
-                </div>
-            </div>
-            {% endif %}
-            {% else %}
-            <div class="col-12 text-center py-5">
-                <div class="alert {% if service_state == 'UNAVAILABLE' %}alert-danger{% else %}alert-warning{% endif %}">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mb-3 {% if service_state == 'UNAVAILABLE' %}text-danger{% else %}text-warning{% endif %}">
-                        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
-                    </svg>
-                    {% if service_state == 'UNAVAILABLE' %}
-                    <h4 class="fw-bold">Registration Details Not Available</h4>
-                    <p class="mb-0">The information needed to register your cluster with Galaxy is not present yet. The service state is <strong>UNAVAILABLE</strong> &mdash; please contact your administrator or wait for the service to be provisioned.</p>
-                    {% else %}
-                    <h4 class="fw-bold">Registration Details Not Found</h4>
-                    <p class="mb-0">The details for connecting your cluster to Galaxy are not present yet. Please contact your administrator or wait for the service to be provisioned.</p>
-                    {% endif %}
-                </div>
-            </div>
-            {% endif %}
-        </div>
-
-        {% if slurm_summary %}
-        <!-- Retrieved from Slurm -->
-        <div class="row mt-5" id="slurm">
-            <div class="col-12">
-                <h2 class="mb-4 fw-bold">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2 text-primary">
-                        <rect x="2" y="2" width="20" height="8" rx="2" ry="2"/>
-                        <rect x="2" y="14" width="20" height="8" rx="2" ry="2"/>
-                        <line x1="6" y1="6" x2="6.01" y2="6"/>
-                        <line x1="6" y1="18" x2="6.01" y2="18"/>
-                    </svg>
-                    Retrieved from Slurm
-                </h2>
-                <p class="text-muted mb-4">Live capacity of your cluster &mdash; single node maximum and total across all {{ slurm_summary.node_count }} node(s).</p>
-
-                <!-- CPUs -->
-                <div class="col-lg-4 mb-4">
-                    <div class="stat-card card">
-                        <div class="card-body">
-                            <div class="feature-icon">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <rect x="4" y="4" width="16" height="16" rx="2" ry="2"/>
-                                    <rect x="9" y="9" width="6" height="6"/>
-                                    <line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/>
-                                    <line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/>
-                                    <line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/>
-                                    <line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/>
-                                </svg>
-                            </div>
-                            <div class="stat-value">{{ slurm_summary.max_cpus }}</div>
-                            <div class="stat-label">Max CPUs / node</div>
-                            <hr class="my-3">
-                            <div class="d-flex justify-content-between">
-                                <span class="text-muted">Total CPUs</span>
-                                <span class="fw-bold">{{ slurm_summary.total_cpus }}</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- RAM -->
-                <div class="col-lg-4 mb-4">
-                    <div class="stat-card card">
-                        <div class="card-body">
-                            <div class="feature-icon">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-                                </svg>
-                            </div>
-                            <div class="stat-value">{{ slurm_summary.max_ram_gib }}</div>
-                            <div class="stat-label">Max RAM (GiB) / node</div>
-                            <hr class="my-3">
-                            <div class="d-flex justify-content-between">
-                                <span class="text-muted">Total RAM</span>
-                                <span class="fw-bold">{{ slurm_summary.total_ram_gib }} GiB</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- GPUs -->
-                <div class="col-lg-4 mb-4">
-                    <div class="stat-card card">
-                        <div class="card-body">
-                            <div class="feature-icon">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <rect x="2" y="2" width="20" height="8" rx="2" ry="2"/>
-                                    <rect x="2" y="14" width="20" height="8" rx="2" ry="2"/>
-                                    <line x1="6" y1="6" x2="6.01" y2="6"/>
-                                    <line x1="6" y1="18" x2="6.01" y2="18"/>
-                                </svg>
-                            </div>
-                            <div class="stat-value">{{ slurm_summary.max_gpus }}</div>
-                            <div class="stat-label">Max GPUs / node</div>
-                            <hr class="my-3">
-                            <div class="d-flex justify-content-between">
-                                <span class="text-muted">Total GPUs</span>
-                                <span class="fw-bold">{{ slurm_summary.total_gpus }}</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        {% endif %}
-
-        <!-- User Guide Section -->
-        <div class="row mt-5" id="readme">
-            <div class="col-12">
-                <div class="card shadow-sm">
-                    <div class="card-body">
-                    <h2 class="mb-4 fw-bold">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2 text-primary">
-                            <path d="M4 19.5V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14.5"/>
-                            <path d="M6.5 2H20v20H6.5a2 2 0 0 0-2 2H2"/>
-                        </svg>
-                        How to register your cluster in Galaxy
-                    </h2>
-                    <p class="text-muted">Galaxy does <em>not</em> call this cluster over HTTP. Both sides connect to a shared
-                        <strong>RabbitMQ broker</strong>: Galaxy publishes jobs to a queue, and this cluster's Pulsar
-                        consumes them, runs each job on a worker via Slurm, and reports status back over the same broker.
-                        The <code>username</code> + <code>password</code> + <code>vhost</code> below are the broker account that scopes
-                        which queue each side reads &mdash; <strong>Galaxy and this cluster must use the same username and the
-                        same vhost</strong> (<code>/pulsar/&lt;username&gt;</code>) for jobs to flow. Copy the values above into the
-                        Galaxy BYOC form:</p>
-                    <div class="row g-4 mt-2">
-                        <div class="col-md-6">
-                            <div class="d-flex align-items-start mb-3">
-                                <div class="badge bg-primary rounded-circle me-3 flex-shrink-0" style="width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;">1</div>
-                                <div>
-                                    <strong>Copy the values above</strong><br>
-                                    Use the copy buttons to grab the <code>RabbitMQ custom username</code>, <code>RabbitMQ password</code>,
-                                    and the <code>Allowed Max CPUs</code> / <code>RAM</code> / <code>GPUs</code>.
-                                </div>
-                            </div>
-                            <div class="d-flex align-items-start mb-3">
-                                <div class="badge bg-primary rounded-circle me-3 flex-shrink-0" style="width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;">2</div>
-                                <div>
-                                    <strong>Open the Galaxy BYOC form</strong><br>
-                                    In Galaxy: <strong>User &rarr; Preferences &rarr; Manage information &rarr;
-                                    &ldquo;Bring your own Pulsar endpoint to Galaxy&rdquo;</strong>.
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <div class="d-flex align-items-start mb-3">
-                                <div class="badge bg-primary rounded-circle me-3 flex-shrink-0" style="width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;">3</div>
-                                <div>
-                                    <strong>Fill in the form</strong><br>
-                                    Enter the <code>username</code>, <code>password</code>, and the
-                                    <code>max_accepted_cores</code> / <code>max_accepted_mem</code> / <code>GPUs</code> (usually 0),
-                                    then submit.
-                                </div>
-                            </div>
-                            <div class="d-flex align-items-start mb-3">
-                                <div class="badge bg-primary rounded-circle me-3 flex-shrink-0" style="width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;">4</div>
-                                <div>
-                                    <strong>Wait for provisioning</strong><br>
-                                    Galaxy's sync script opens a PR that provisions the matching RabbitMQ account,
-                                    runner and destination. After an admin merges it (&asymp;24&nbsp;h), Galaxy schedules
-                                    jobs to this cluster.
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="alert alert-info mt-4 mb-0">
-                        <small><strong>How jobs flow:</strong> Galaxy &rarr; RabbitMQ broker &rarr; this cluster's Pulsar
-                        (&rarr; Slurm worker). Job files transfer <strong>directly between Pulsar and Galaxy over HTTPS</strong>,
-                        not through the broker. If jobs do not arrive, confirm the <code>username</code>/<code>vhost</code> entered in the
-                        form match this cluster's Pulsar configuration, and that the broker account has been provisioned.</small>
-                    </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-    </div>
-
-    <!-- Footer -->
-    <footer>
-        <div class="container text-center">
-            <div class="row">
-                <div class="col-12">
-                    <p class="mb-0 text-white">&copy; {{ current_year }} / Galaxy PULSAR BYOC - SimpleVM</p>
-                </div>
-            </div>
-        </div>
-    </footer>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="static/js/main.js"></script>
+<footer><span>© {{ current_year }} · Galaxy Pulsar BYOC · SimpleVM</span><span id="clock"></span></footer>
 </body>
 </html>

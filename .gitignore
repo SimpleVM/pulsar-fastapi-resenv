@@ -38,3 +38,6 @@ logs/
 Thumbs.db
 .idea/
 .vscode/
+
+# --- Dashboard state (recent activity) ---
+var/
