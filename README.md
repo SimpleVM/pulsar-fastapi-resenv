@@ -14,8 +14,12 @@ point Galaxy at it:
 - The **resource limits** (max CPUs, RAM, GPUs) the user is allowed to use
   (the single-node maximum - the largest worker, which is what the Galaxy BYOC
   form wants).
-- When running on a Slurm node, the **live cluster capacity** retrieved from
-  Slurm (`sinfo`) - the single-node maximum and the total across all nodes.
+- A **live cluster dashboard** (when running on the Slurm master): one plain
+  verdict ("All good", "Busy", "Needs attention: worker-2 is down", ...),
+  workers with reserved CPUs/memory/GPUs and load, running and waiting jobs with
+  the reasons they wait (Galaxy jobs marked), failures and jobs per hour over the
+  last 24 h, shared-storage use and recent activity. It refreshes in place every
+  15 s. See [Cluster dashboard](#cluster-dashboard).
 
 It is deployed to **per-user machines** behind the FORC/OpenResty reverse
 proxy that performs authentication/authorization.
@@ -42,7 +46,7 @@ master under `PULSAR_SERVER_DIR` (default `/opt/pulsar`):
 If `byoc-connection.yml` is missing (e.g. a fresh cluster where the Pulsar
 play has not run yet) the service reports **UNAVAILABLE**. If the summary is
 present but a value is missing (e.g. no `max_accepted_*`), the app falls back
-to the live Slurm (`sinfo`) value for that field.
+to the largest worker Slurm reports for that field.
 
 ### Pulsar status
 
@@ -93,6 +97,10 @@ endpoint to Galaxy"**. Fill in, copying the values this page shows:
 | `byoc_pulsar\|max_accepted_mem` | the single-node **max RAM (GiB)** |
 | `byoc_pulsar\|min_accepted_gpus` | min GPUs (usually `0`) |
 | `byoc_pulsar\|max_accepted_gpus` | max GPUs (usually `0`) |
+| NFS share path | the **NFS share path** (`shared_directory`); Galaxy puts job staging, persisted data and the container cache under it |
+
+The page lists the seven values in exactly this order, numbered, with copy
+buttons and a "Copy all".
 
 The **username** entered must equal the `USER` in the cluster's
 `/opt/pulsar/config/app.yml` (`message_queue_url`), and the **vhost** must be
@@ -128,27 +136,75 @@ A re-run of the Pulsar play regenerates `app.yml` from the client-supplied
 `pulsar_message_queue_url`, so a durable change must be made at create time
 (client side), not only by hand.
 
+## Cluster dashboard
+
+A background collector in the app reads Slurm every `POLL_SECONDS` (default 15)
+and keeps one snapshot; every page view and every open tab reuses it, so
+`slurmctld` is asked once per interval no matter how many people look. The page
+polls `api/live` and swaps the changed parts in place (no reload; it reloads
+only when Pulsar's state changes).
+
+What it runs (read-only, 10 s timeout each, `SLURM_TIME_FORMAT=standard`, `LC_ALL=C`):
+
+| Command | Used for |
+| --- | --- |
+| `scontrol show config` (every 10 min) | what this cluster can report: memory tracking (`SelectTypeParameters`), GPUs (`GresTypes`), accounting, `PrivateData` |
+| `scontrol show node --oneliner` | workers, their state, reserved CPUs/memory/GPUs, load, Slurm's reason |
+| `squeue -h -t all -o '%i\|%T\|%M\|%C\|%m\|%N\|%r\|%u\|%j'` | running / waiting jobs and why they wait; jobs that just ended |
+| `sacct -a -X -n -P -S now-24hours -o JobID,State,ExitCode,End,User,JobName` | jobs finished/failed per hour and failure reasons |
+| `statvfs(shared_directory)` | shared storage use |
+
+Numbers the cluster cannot provide are hidden or relabelled, never guessed:
+"Memory reserved" becomes "Memory in use (OS)" without memory tracking, the
+GPU tile only appears with GPU workers, and without Slurm accounting the 24 h
+history is the app's own record. The master node (`-master-` in its name, or
+the host the app runs on) is not counted as a worker. Galaxy jobs are recognised
+by Pulsar's Slurm job name `pulsar_<galaxy job id>`; everything else is listed
+as "Other · <user>".
+
+Settings (environment variables):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `POLL_SECONDS` | `15` | how often Slurm is read |
+| `PULSAR_RESENV_STATE_DIR` | `<app>/var` | where "Recent activity" and the app's own job history are kept; kept in memory if not writable |
+| `EXCLUDE_NODES` | `-master-` | regex of Slurm nodes that are not workers |
+| `JOB_NAME_PATTERN` | `^pulsar_(?P<galaxy_id>[0-9]+\|[0-9a-f]{32})$` | regex recognising Galaxy jobs (named group `galaxy_id`) |
+
+For the `resenvs` systemd unit: Slurm's binaries must be on `PATH` (they are,
+`/usr/bin`). To keep recent activity across restarts, add
+`StateDirectory=pulsar-resenv` and `Environment=PULSAR_RESENV_STATE_DIR=/var/lib/pulsar-resenv`.
+
+`scripts/slurm-probe.sh` is a read-only probe to run on a real master node; its
+output uses the app's exact formats and can replace the files under
+`tests/fixtures/slurm/` (which follow Slurm's documented formats).
+
 ## Local development
 
 ```bash
-python3 -m venv vendor
-source vendor/bin/activate
-pip install -r requirements.txt
+uv venv -p 3.12 vendor     # or: python3 -m venv vendor
+uv pip install --python vendor/bin/python -r requirements.txt pytest httpx
 
 # Point the app at a dir holding sample byoc-*.yml files (optional):
 export PULSAR_SERVER_DIR=/tmp/pulsar-dev   # drop sample byoc-connection.yml / byoc-secrets.yml here
 
-python -m app.main        # http://127.0.0.1:8080
+# Optional: a fake Slurm cluster (scenarios: healthy, busy, worker-down, idle,
+# no-accounting, no-memory-tracking, gpu, slurm-broken)
+export PATH="$PWD/dev/fake-slurm/bin:$PATH" FAKE_SLURM_SCENARIO=healthy
 
-pip install pytest httpx && pytest tests   # tests
+vendor/bin/python -m app.main     # http://127.0.0.1:8080
+vendor/bin/pytest                 # tests
 ```
 
-Without `PULSAR_SERVER_DIR` it reads `/opt/pulsar` (the production path). The
-"Retrieved from Slurm" section only appears where `sinfo` is available.
+Without `PULSAR_SERVER_DIR` it reads `/opt/pulsar` (the production path).
+Without Slurm on the machine the page says the cluster status is only available
+on the master node.
 
 ## Endpoints
 
 - `GET /` - Main HTML page
+- `GET /api/status` - The dashboard data as JSON (no secrets)
+- `GET /api/live` - The live parts of the page as HTML fragments (used by the page)
 - `GET /health` - Health check
 - `GET /docs` - Swagger UI (auto-generated)
 
@@ -189,11 +245,19 @@ repository (`ansible/roles/pulsar/`, which writes the BYOC files the app reads).
 
 ```
 ├── app/
-│   ├── main.py               # FastAPI app (env-configurable bind + BYOC file parsing)
-│   └── slurm_info.py         # sinfo-based cluster capacity (fallback / live view)
+│   ├── main.py               # FastAPI app: BYOC files, routes, settings
+│   ├── collector.py          # background Slurm poller -> Snapshot (+ activity events)
+│   ├── verdict.py            # the one-line verdict
+│   ├── view.py               # Snapshot -> data the page renders / api/status returns
+│   ├── store.py              # small SQLite store for activity + own job history
+│   └── slurm/                # commands (timeouts), parsers, plain-language descriptions
 ├── templates/
-│   └── index.html            # Main HTML template
-├── tests/                    # pytest: BYOC file parsing, Pulsar status on the page
+│   ├── index.html            # page layout
+│   └── partials/             # pieces re-rendered for api/live
+├── static/                   # css, js, Inter font (no CDN)
+├── dev/fake-slurm/bin/       # fake scontrol/squeue/sacct for tests and local runs
+├── scripts/slurm-probe.sh    # read-only probe for a real cluster
+├── tests/                    # pytest (+ fixtures/slurm scenarios)
 ├── requirements.txt
 └── README.md
 ```
