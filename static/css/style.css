@@ -139,6 +139,11 @@ code{font-family:var(--mono);font-size:13px;background:var(--grid);padding:1px 5
 .st.alloc{background:var(--warn-bg);color:var(--warn-ink)}
 .st.down{background:var(--crit-bg);color:var(--crit-ink)}
 .reason{color:var(--crit-ink);font-size:13px}
+/* GPU column: four bar columns must still fit the Workers card */
+.wtab.gpu th,.wtab.gpu td{padding-left:6px;padding-right:6px}
+.wtab.gpu .mb{min-width:80px;gap:6px}
+.wtab.gpu .mb em{min-width:40px;font-size:12px}
+.wtab .na{color:var(--t3)}
 /* ---------- jobs now ---------- */
 .big{display:flex;align-items:baseline;gap:8px}
 .big b{font-size:30px;font-weight:700;letter-spacing:-.02em}

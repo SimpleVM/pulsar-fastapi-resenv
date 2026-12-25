@@ -2,7 +2,7 @@
 <div class="mb"><div class="bar"><span class="{{ 'hi' if hot }}" style="width:{{ [100, (100 * value / total)|round(0, 'floor')]|min if total else 0 }}%"></span></div><em>{{ text }}</em></div>
 {%- endmacro %}
 {% set gpu_cols = view.workers|selectattr("gpus_total")|list|length > 0 %}
-<table class="wtab">
+<table class="wtab{{ ' gpu' if gpu_cols }}">
   <thead><tr><th>Worker</th><th>State</th><th>CPUs reserved</th>
     <th>{{ view.meta.memory_label }}</th>
     {% if gpu_cols %}<th>GPUs</th>{% endif %}
@@ -17,7 +17,7 @@
     {% else %}
     <td>{{ bar(w.cpus_alloc, w.cpus_total, w.cpus_alloc ~ " / " ~ w.cpus_total) }}</td>
     <td>{{ bar(w.mem_gib, w.mem_total_gib, w.mem_gib ~ " / " ~ w.mem_total_gib ~ " G") }}</td>
-    {% if gpu_cols %}<td>{% if w.gpus_total %}{{ bar(w.gpus_alloc, w.gpus_total, w.gpus_alloc ~ " / " ~ w.gpus_total) }}{% endif %}</td>{% endif %}
+    {% if gpu_cols %}<td>{% if w.gpus_total %}{{ bar(w.gpus_alloc, w.gpus_total, w.gpus_alloc ~ " / " ~ w.gpus_total) }}{% else %}<span class="na" title="No GPUs on this worker">–</span>{% endif %}</td>{% endif %}
     <td>{% if w.load_pct is none %}<span style="color:var(--t3)">n/a</span>{% else %}{{ bar([w.load_pct, 100]|min, 100, w.load_pct ~ "%", w.load_hot) }}{% endif %}</td>
     <td style="text-align:right">{{ w.jobs }}</td>
     {% endif %}

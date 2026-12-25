@@ -91,3 +91,21 @@ def test_times_are_marked_for_local_display(byoc_files, monkeypatch):
     strip = TestClient(main.app).get("/api/live").json()["html"]["strip"]
     assert '<time datetime="2026-12-22T12:20:00Z" data-fmt="hm">12:20 UTC</time>' in strip
     assert '<time datetime="2026-12-16T12:34:56Z" data-fmt="dt">2026-12-16 12:34 UTC</time>' in strip
+
+
+def test_gpu_column_uses_compact_table_and_marks_workers_without_gpus(byoc_files, monkeypatch):
+    # Four bar columns do not fit the Workers card at normal widths unless the table is compact.
+    byoc_files("pulsar_service: running\n")
+    gpu = Node("worker-gpu", "MIXED", frozenset(), 16, 4, 2.0, 64000, 8000, 50000, 2, 1, None)
+    cpu = Node("worker-cpu", "MIXED", frozenset(), 16, 4, 2.0, 64000, 8000, 50000, 0, 0, None)
+    caps = replace(CAPS, gpu_gres=True)
+    snap = replace(EMPTY, checked_at=1.0, data_at=1.0, caps=caps, workers=(gpu, cpu))
+    monkeypatch.setattr(main, "collector", StubCollector(snap))
+    html = TestClient(main.app).get("/").text
+    assert re.search(r'<table class="wtab gpu">', html)
+    cpu_row = html[html.index(">worker-cpu<"):]
+    cpu_row = cpu_row[:cpu_row.index("</tr>")]
+    assert re.search(r'<td><span class="na"[^>]*>–</span></td>', cpu_row)
+
+    monkeypatch.setattr(main, "collector", StubCollector(replace(snap, workers=(cpu,))))
+    assert '<table class="wtab">' in TestClient(main.app).get("/").text
