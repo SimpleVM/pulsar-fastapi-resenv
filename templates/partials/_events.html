@@ -1,0 +1,6 @@
+{% set colors = {"good": "c-good", "warn": "c-warn", "crit": "c-crit", "info": "c-info"} %}
+{% for e in view.events %}
+<div class="ev"><span class="ico {{ colors[e.kind] }}"><svg class="i"><use href="#i-{{ e.icon }}"/></svg></span><span>{{ e.text }}</span><span class="w">{{ e.ago }}</span></div>
+{% else %}
+<div class="empty">Nothing has changed since this page's service started. Workers going down or coming back, Pulsar connecting, storage filling up and failed jobs show up here.</div>
+{% endfor %}

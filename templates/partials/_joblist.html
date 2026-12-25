@@ -1,0 +1,19 @@
+<table class="jt">
+  <thead><tr><th>Job</th><th>State</th><th>Worker</th><th class="num">Time</th><th class="num">CPUs</th><th class="num">RAM</th></tr></thead>
+  <tbody>
+  {% for r in view.jobs.rows %}
+  <tr data-group="{{ r.group }}" data-kind="{{ r.kind }}" data-search="{{ (r.job_id ~ ' ' ~ (r.galaxy_id or '') ~ ' ' ~ r.name ~ ' ' ~ r.user)|lower }}">
+    <td>{% if r.kind == "galaxy" %}<span class="tag galaxy">Galaxy · job {{ r.galaxy_id }}</span>{% else %}<span class="tag other">Other · {{ r.user }}</span> {{ r.name }}{% endif %}
+      <small style="display:block;color:var(--t3);font-size:12px">Slurm {{ r.job_id }}</small></td>
+    <td><span class="pill"><i style="background:{{ {'running': 'var(--s-run)', 'waiting': 'var(--s-pend)'}.get(r.group, 'var(--s-done)') }}"></i>{{ {"running": "Running", "waiting": "Waiting", "finishing": "Finishing"}[r.group] }}</span>{% if r.reason_text %}<small class="why">{{ r.reason_text }}</small>{% endif %}</td>
+    <td>{{ r.nodes or "·" }}</td>
+    <td class="num">{{ r.time_used_s|duration if r.group != "waiting" else "·" }}</td>
+    <td class="num">{{ r.cpus }}</td>
+    <td class="num">{{ (r.mem_gib ~ " G") if r.mem_gib is not none else "·" }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" style="color:var(--t3);padding:28px 10px;text-align:center">No jobs right now.</td></tr>
+  {% endfor %}
+  <tr class="nomatch hide"><td colspan="6" style="color:var(--t3);padding:28px 10px;text-align:center">No jobs match.</td></tr>
+  </tbody>
+</table>

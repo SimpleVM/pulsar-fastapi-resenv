@@ -1,0 +1,25 @@
+{% set j = view.jobs %}
+{% if j.hidden %}
+<div class="empty">This cluster's Slurm hides other users' jobs from this page, so job numbers are not shown.</div>
+{% else %}
+<div class="big"><b>{{ j.total }}</b><span>jobs in Slurm{% if j.total %} · {{ j.galaxy }} Galaxy · {{ j.other }} other{% endif %}</span></div>
+{% set parts = [("Running", j.running, "var(--s-run)"), ("Waiting", j.waiting, "var(--s-pend)"), ("Finishing", j.finishing, "var(--s-done)")] %}
+{% if j.total %}
+<div class="stack">{% for label, n, color in parts if n %}<div title="{{ label }}: {{ n }}" style="flex-grow:{{ n }};background:{{ color }}"></div>{% endfor %}</div>
+<div class="legend">{% for label, n, color in parts if n %}<span><i style="background:{{ color }}"></i>{{ label }} <b>{{ n }}</b></span>{% endfor %}</div>
+{% else %}
+<div class="empty">{{ "Jobs show up here once Galaxy starts sending them." if view.meta.service_state != "OPERATIONAL" else "Nothing running or waiting." }}</div>
+{% endif %}
+{% if j.reasons %}
+<div class="sub-h">Why jobs are waiting</div>
+{% for r in j.reasons %}<div class="li"><span class="ico"><svg class="i"><use href="#i-clock"/></svg></span><span><b>{{ r.count }}</b> {{ r.text }}</span></div>{% endfor %}
+{% endif %}
+{% if j.failures %}
+<div class="sub-h">Failed in the last 24 h</div>
+{% for f in j.failures %}
+<div class="li"><span class="ico bad"><svg class="i"><use href="#i-x"/></svg></span>
+  <span>{% if f.galaxy_id %}Galaxy job {{ f.galaxy_id }}{% else %}Job {{ f.job_id }} ({{ f.user }}){% endif %}<br><span style="color:var(--t2);font-size:13px">{{ f.text }}</span></span>
+  <span class="r">{{ f.ago }}</span></div>
+{% endfor %}
+{% endif %}
+{% endif %}

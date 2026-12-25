@@ -1,14 +1,21 @@
+import calendar
 import logging
 import os
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
-from fastapi.staticfiles import StaticFiles
-from jinja2 import Environment, FileSystemLoader
+import time
+from contextlib import asynccontextmanager
 from datetime import datetime
 
 import yaml
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import Markup
 
-from app.slurm_info import get_slurm_summary
+from app.collector import Collector
+from app.slurm.describe import DEFAULT_EXCLUDE_NODES, DEFAULT_JOB_NAME_PATTERN
+from app.store import HistoryStore
+from app.view import build_view
 
 # Configure a minimal, structured logger.  The app is unauthenticated and
 # relies on the reverse proxy for access control, so we keep logging lean but
@@ -25,9 +32,52 @@ logger = logging.getLogger("pulsar.resenv")
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Setup Jinja2 for templating
-env = Environment(loader=FileSystemLoader(os.path.join(BASE_DIR, "templates")))
+# Autoescape: job names, reasons and messages come from Slurm and Pulsar and are untrusted.
+env = Environment(
+    loader=FileSystemLoader(os.path.join(BASE_DIR, "templates")),
+    autoescape=select_autoescape(["html"]),
+)
 
-app = FastAPI(title="PULSAR BYOC Information Service")
+
+def _duration(seconds):
+    seconds = int(seconds or 0)
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60} min"
+    if seconds < 86400:
+        return f"{seconds // 3600} h {seconds % 3600 // 60:02d}"
+    return f"{seconds // 86400} d {seconds % 86400 // 3600} h"
+
+
+env.filters["duration"] = _duration
+env.filters["hour"] = lambda ts: time.strftime("%H:00", time.gmtime(ts))
+
+
+def time_tag(ts, fmt="hm"):
+    """A moment for the page: UTC text (no-JS fallback) that main.js rewrites to the viewer's local time."""
+    if not ts:
+        return ""
+    t = time.gmtime(ts)
+    label = time.strftime("%H:%M UTC" if fmt == "hm" else "%Y-%m-%d %H:%M UTC", t)
+    return Markup(f'<time datetime="{time.strftime("%Y-%m-%dT%H:%M:%SZ", t)}" data-fmt="{fmt}">{label}</time>')
+
+
+env.globals["time_tag"] = time_tag
+
+# Partials that api/live re-renders (the Galaxy card is server-only: it holds the password).
+LIVE_PARTIALS = ("strip", "tiles", "workers", "jobsnow", "joblist", "events", "history")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    # One collector per process: Slurm is polled once per interval for all viewers.
+    collector.start()
+    yield
+    collector.stop()
+
+
+app = FastAPI(title="PULSAR BYOC Information Service", lifespan=lifespan)
 
 # Serve static assets (CSS/JS) from /static/...
 app.mount(
@@ -71,6 +121,16 @@ DEFAULT_MESSAGES = {
 BIND_HOST = os.environ.get("PULSAR_RESENV_HOST", "127.0.0.1")
 BIND_PORT = int(os.environ.get("PULSAR_RESENV_PORT", "8080"))
 
+# Cluster dashboard settings (see README):
+#   POLL_SECONDS            - how often Slurm is read (default 15)
+#   PULSAR_RESENV_STATE_DIR - where recent activity is kept (default <app>/var; memory if not writable)
+#   EXCLUDE_NODES           - regex of Slurm nodes that are not workers (default: the master)
+#   JOB_NAME_PATTERN        - regex recognising Galaxy jobs by Slurm job name (group "galaxy_id")
+POLL_SECONDS = float(os.environ.get("POLL_SECONDS", "15"))
+STATE_DIR = os.environ.get("PULSAR_RESENV_STATE_DIR", os.path.join(BASE_DIR, "var"))
+EXCLUDE_NODES = os.environ.get("EXCLUDE_NODES", DEFAULT_EXCLUDE_NODES)
+JOB_NAME_PATTERN = os.environ.get("JOB_NAME_PATTERN", DEFAULT_JOB_NAME_PATTERN)
+
 
 def _read_yaml(path):
     """Read a YAML file, returning {} when missing or unreadable."""
@@ -95,12 +155,36 @@ def _service_problem(connection):
 
 
 def _last_checked():
-    """When the cluster's watchdog last checked Pulsar ("YYYY-MM-DD HH:MM UTC"), or None."""
+    """When the cluster's watchdog last checked Pulsar (epoch seconds), or None."""
     value = _read_yaml(CONNECTION_FILE).get("pulsar_service_checked")
     try:
-        return datetime.strptime(str(value), "%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%d %H:%M UTC")
+        return calendar.timegm(time.strptime(str(value), "%Y-%m-%dT%H:%M:%SZ"))
     except ValueError:
         return None
+
+
+def service_state():
+    """UNAVAILABLE / FAILED / WAITING / OPERATIONAL from byoc-connection.yml alone."""
+    connection = _read_yaml(CONNECTION_FILE)
+    if not connection:
+        return STATE_UNAVAILABLE
+    return _service_problem(connection)[0] or "OPERATIONAL"
+
+
+def _shared_directory():
+    return _read_yaml(CONNECTION_FILE).get("shared_directory")
+
+
+def _largest_worker():
+    """Single-node maximums from the latest Slurm snapshot ({} when there is none)."""
+    workers = collector.current().workers
+    if not workers:
+        return {}
+    return {
+        "max_cpus": max(w.cpus_total for w in workers),
+        "max_ram_gib": max(w.mem_total_mb for w in workers) // 1024,
+        "max_gpus": max(w.gpus_total for w in workers),
+    }
 
 
 def load_config():
@@ -142,8 +226,8 @@ def load_config():
 
     # The summary's max_accepted_* are the single-node maximums (the largest
     # worker), which is exactly what the Galaxy BYOC form wants. Fall back to
-    # live Slurm (sinfo) for any value the summary does not carry.
-    slurm = get_slurm_summary() or {}
+    # the largest worker Slurm reports for any value the summary does not carry.
+    slurm = _largest_worker()
     max_cpus = connection.get("max_accepted_cores") or slurm.get("max_cpus")
     max_ram_gib = connection.get("max_accepted_mem") or slurm.get("max_ram_gib")
     max_gpus = connection.get("max_accepted_gpus")
@@ -170,6 +254,7 @@ def load_config():
             "max_cpus": max_cpus,
             "max_ram_gib": max_ram_gib,
             "max_gpus": max_gpus,
+            "min_gpus": connection.get("min_accepted_gpus") or 0,
             "shared_directory": shared_directory,
         },
         problem_state or "OPERATIONAL",
@@ -179,33 +264,60 @@ def load_config():
 
 @app.get("/", response_class=HTMLResponse)
 async def root():
-    """Display the details needed to register the cluster with Galaxy (PULSAR)."""
-    template = env.get_template("index.html")
-
-    pulsar_config, service_state, service_message = load_config()
-    slurm_summary = get_slurm_summary()
-    current_year = datetime.now().year
-
-    content = template.render(
-        title="PULSAR BYOC - Connect your cluster to Galaxy",
-        welcome_message="PULSAR BYOC",
-        description="Information to register your Slurm cluster with Galaxy (bring your own compute)",
-        current_year=current_year,
-        last_checked=_last_checked(),
-        # Reload until Pulsar is working, so a waiting user sees the status change
-        auto_refresh=service_state != "OPERATIONAL",
-        pulsar_config=pulsar_config,
-        service_state=service_state,
-        service_message=service_message,
-        slurm_summary=slurm_summary,
+    """The page: Galaxy registration on top, the live cluster dashboard below."""
+    pulsar_config, _, _ = load_config()
+    html = env.get_template("index.html").render(
+        view=current_view(), pulsar_config=pulsar_config, current_year=datetime.now().year,
     )
-    return HTMLResponse(content=content)
+    return HTMLResponse(content=html)
+
+
+@app.get("/api/live")
+async def api_live():
+    """The live parts of the page as HTML, for main.js to swap in (no secrets)."""
+    view = current_view()
+    html = {}
+    for name in LIVE_PARTIALS:
+        if name != "strip" and not view["meta"]["has_data"]:
+            continue
+        html[name] = env.get_template(f"partials/_{name}.html").render(view=view)
+    return {
+        "service_state": view["meta"]["service_state"],
+        "has_data": view["meta"]["has_data"],
+        "checked_at": view["meta"]["checked_at"],
+        "data_at": view["meta"]["data_at"],
+        "verdict_level": view["verdict"]["level"],
+        "poll_seconds": view["meta"]["poll_seconds"],
+        "html": html,
+    }
+
+
+def current_view():
+    _, state, message = load_config()
+    return build_view(state, message, _last_checked(), collector.current(), time.time(),
+                      collector.poll_seconds, JOB_NAME_PATTERN)
+
+
+@app.get("/api/status")
+async def api_status():
+    """The dashboard's data as JSON (no secrets)."""
+    return current_view()
 
 
 @app.get("/health")
 async def health_check():
     """Health check endpoint for monitoring."""
     return {"status": "healthy", "service": "pulsar-BYOC-info"}
+
+
+collector = Collector(
+    store=HistoryStore(STATE_DIR),
+    shared_dir=_shared_directory,
+    service_state=service_state,
+    poll_seconds=POLL_SECONDS,
+    exclude_nodes=EXCLUDE_NODES,
+    job_name_pattern=JOB_NAME_PATTERN,
+)
 
 
 if __name__ == "__main__":

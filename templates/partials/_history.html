@@ -1,0 +1,17 @@
+{% set h = view.history %}
+{% set peak = [4, (h.buckets|map(attribute="ok")|max) + (h.buckets|map(attribute="failed")|max)]|max %}
+<div class="legend" style="justify-content:flex-end;margin-bottom:8px">
+  <span><i style="background:var(--s-run)"></i>Finished OK <b>{{ h.buckets|sum(attribute="ok") }}</b></span>
+  <span><i style="background:var(--s-pend)"></i>Failed <b>{{ h.buckets|sum(attribute="failed") }}</b></span>
+</div>
+<div class="hbars">
+  {% for f in (1, 0.5) %}<div class="gl" style="bottom:{{ (f * 100)|int }}%"><span>{{ (peak * f)|round|int }}</span></div>{% endfor %}
+  {% for b in h.buckets %}
+  <div class="hbar" data-start="{{ b.start }}" data-ok="{{ b.ok }}" data-failed="{{ b.failed }}" title="{{ b.ok }} finished OK · {{ b.failed }} failed">
+    {% if b.failed %}<div class="bad" style="height:{{ 100 * b.failed / peak }}%"></div>{% endif %}
+    {% if b.ok %}<div class="ok" style="height:{{ 100 * b.ok / peak }}%"></div>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+<div class="hlabels">{% for b in h.buckets %}<span data-start="{{ b.start }}">{% if loop.index0 % 3 == 0 %}{{ b.start|hour }}{% endif %}</span>{% endfor %}</div>
+<div class="hnote">{% if h.source == "sacct" %}From Slurm's job accounting.{% else %}Recorded by this page's service since {{ time_tag(h.since, "dt") }}{% if not h.persistent %} (kept in memory; resets when the service restarts){% endif %}. Slurm accounting is not available on this cluster.{% endif %}</div>

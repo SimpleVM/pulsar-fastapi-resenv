@@ -1,0 +1,27 @@
+{% macro bar(value, total, text, hot=false) -%}
+<div class="mb"><div class="bar"><span class="{{ 'hi' if hot }}" style="width:{{ [100, (100 * value / total)|round(0, 'floor')]|min if total else 0 }}%"></span></div><em>{{ text }}</em></div>
+{%- endmacro %}
+{% set gpu_cols = view.workers|selectattr("gpus_total")|list|length > 0 %}
+<table class="wtab{{ ' gpu' if gpu_cols }}">
+  <thead><tr><th>Worker</th><th>State</th><th>CPUs reserved</th>
+    <th>{{ view.meta.memory_label }}</th>
+    {% if gpu_cols %}<th>GPUs</th>{% endif %}
+    <th title="Operating-system load average; can include tasks waiting for disk/NFS.">Load</th><th style="text-align:right">Jobs</th></tr></thead>
+  <tbody>
+  {% for w in view.workers %}
+  <tr class="{{ 'down' if w.state in ('down', 'drained') }}">
+    <td class="n">{{ w.name }}<small>{{ w.cpus_total }} CPU · {{ w.mem_total_gib }} GiB{% if w.gpus_total %} · {{ w.gpus_total }} GPU{% endif %}</small></td>
+    <td><span class="st {{ {'full': 'alloc', 'drained': 'down', 'draining': 'alloc', 'sleeping': 'idle', 'starting': 'mixed', 'unknown': 'mixed'}.get(w.state, w.state) }}"><i></i>{{ w.label }}</span></td>
+    {% if w.state in ("down", "drained") %}
+    <td colspan="{{ 3 if gpu_cols else 2 }}"><span class="reason">{{ w.reason or ("Slurm cannot reach this worker" if w.state == "down" else "Slurm does not send it jobs") }}</span></td><td></td><td></td>
+    {% else %}
+    <td>{{ bar(w.cpus_alloc, w.cpus_total, w.cpus_alloc ~ " / " ~ w.cpus_total) }}</td>
+    <td>{{ bar(w.mem_gib, w.mem_total_gib, w.mem_gib ~ " / " ~ w.mem_total_gib ~ " G") }}</td>
+    {% if gpu_cols %}<td>{% if w.gpus_total %}{{ bar(w.gpus_alloc, w.gpus_total, w.gpus_alloc ~ " / " ~ w.gpus_total) }}{% else %}<span class="na" title="No GPUs on this worker">–</span>{% endif %}</td>{% endif %}
+    <td>{% if w.load_pct is none %}<span style="color:var(--t3)">n/a</span>{% else %}{{ bar([w.load_pct, 100]|min, 100, w.load_pct ~ "%", w.load_hot) }}{% endif %}</td>
+    <td style="text-align:right">{{ w.jobs }}</td>
+    {% endif %}
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>

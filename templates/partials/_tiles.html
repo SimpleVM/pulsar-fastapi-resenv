@@ -1,0 +1,9 @@
+{% set icons = {"workers": "server", "cpus": "cpu", "memory": "mem", "gpus": "gpu", "jobs": "list", "storage": "disk"} %}
+{% for t in view.tiles %}
+<div class="kpi">
+  <div class="l"><svg class="i"><use href="#i-{{ icons[t.key] }}"/></svg>{{ t.label }}</div>
+  <div class="v">{{ t.value }}<small> / {{ t.total }}{{ t.unit }}</small></div>
+  <div class="meter"{% if t.pct is none %} style="visibility:hidden"{% endif %}><span class="{{ {'warn': 'hi', 'bad': 'bad', 'good': 'good'}.get(t.meter, '') }}" style="width:{{ t.pct or 0 }}%"></span></div>
+  <div class="f{% if t.meter == 'bad' %} bad{% endif %}" title="{{ t.foot }}">{{ t.foot }}</div>
+</div>
+{% endfor %}
